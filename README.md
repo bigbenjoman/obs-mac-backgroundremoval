@@ -8,12 +8,11 @@ This plugin requires OBS 31.1 or later.
 
 ## Getting started
 
-To get started, download and run the installer from the [releases](https://github.com/gxalpha/obs-mac-backgroundremoval/releases) page.
-It's currently not signed or notarized.
-Because of that, follow these installation instructions:
-- Open the `.pkg` file that you have downloaded. You will get prompted with a warning, select "Done" (do not move to trash).
-- Open System Settings. Navigate to "Privacy & Security" → "Security". Near the bottom, you will find an information that `obs-mac-backgroundremoval-[...].pkg` was blocked.
-- Click "Open Anyway" and confirm using your administrator login.
+To get started, download and run the installer from the [releases](https://github.com/bigbenjoman/obs-mac-backgroundremoval/releases) page.
+The installer is signed with a Developer ID certificate and notarized by Apple, so it installs without any Gatekeeper "Open Anyway" override:
+- Open the `.pkg` file that you have downloaded and follow the installer prompts.
+- The plugin installs for the current user (no administrator password required) to `~/Library/Application Support/obs-studio/plugins`, a directory OBS scans on launch.
+- Restart OBS if it was running.
 
 The filter can be found in the filters window under "Effect Filters".
 It can be used on any type of source, not just Video Capture Devices!
