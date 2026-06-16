@@ -12,9 +12,11 @@
 !.gitignore
 !.mailmap
 !buildspec.json
+!CHANGELOG.md
 !CMakeLists.txt
 !CMakePresets.json
 !LICENSE
+!NOTICE
 !README.md
 
 # Exclude lock files
@@ -25,3 +27,5 @@
 
 # Exclude CMake build number cache
 /cmake/.CMakeBuildNumber
+.belmont/auto.json
+.belmont/worktrees/

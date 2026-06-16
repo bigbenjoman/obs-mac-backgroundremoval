@@ -1,0 +1,40 @@
+obs-mac-backgroundremoval
+=========================
+
+This is a MODIFIED version of obs-mac-backgroundremoval.
+
+Original work:
+  Copyright (C) 2023-2024 Sebastian Beckmann
+  https://github.com/sebastian-s-beckmann/obs-mac-backgroundremoval
+
+This program is free software; you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation; either version 2 of the License, or (at your option) any later
+version. The full license text is in the LICENSE file. The original copyright
+notice and per-file license headers are retained unchanged.
+
+
+Modifications in this fork
+--------------------------
+
+This fork (https://github.com/bigbenjoman/obs-mac-backgroundremoval) contains
+crash- and stability-focused changes relative to the original. As required by
+the GNU General Public License, the following is a statement of the significant
+changes made. See CHANGELOG.md for the detailed, per-defect description.
+
+  - Fixed a teardown use-after-free in vision_destroy (drain the Vision queue
+    and release previously-leaked resources before freeing the filter).
+  - Fixed a use-after-unmap by copying input pixels into an owned CVPixelBuffer
+    before unmapping the staging surface.
+  - Added a single-flight guard to bound outstanding Vision requests.
+  - Added a zero-size source guard.
+  - Synchronized all access to the output pixel buffer (removed a data race).
+  - Added return-value checks and fail-safe degradation for graphics/CoreVideo
+    creation and lock calls.
+  - Added Vision error and empty-result handling (keep the last good mask).
+  - Fixed an off-by-one buffer-sizing bug in the logging helper.
+  - Corrected the installer to install per-user where OBS loads plugins.
+  - Produced a signed and notarized installer package.
+
+No changes were made to the segmentation model or quality-mode semantics, and
+no new features were added.
