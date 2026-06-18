@@ -38,7 +38,7 @@
     },
     "name": "obs-mac-backgroundremoval",
     "displayName": "macOS Background Removal",
-    "version": "0.3.2",
+    "version": "0.3.3",
     "author": "Sebastian Beckmann",
     "website": "https://github.com/bigbenjoman/obs-mac-backgroundremoval",
     "email": "redacted@example.com",

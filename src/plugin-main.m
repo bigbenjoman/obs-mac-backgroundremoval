@@ -327,7 +327,7 @@ static obs_properties_t *vision_properties(void *)
 static void vision_defaults(obs_data_t *settings)
 {
     obs_data_set_default_double(settings, "threshold", 0.9);
-    obs_data_set_default_int(settings, "quality", VNGeneratePersonSegmentationRequestQualityLevelFast);
+    obs_data_set_default_int(settings, "quality", VNGeneratePersonSegmentationRequestQualityLevelBalanced);
 }
 
 static void vision_update(void *filter_ptr, obs_data_t *settings)
