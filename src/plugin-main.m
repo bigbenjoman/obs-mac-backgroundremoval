@@ -28,6 +28,7 @@ OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 struct vision_data {
     obs_source_t *context;
     gs_texrender_t *texrender;
+    gs_texrender_t *seg_texrender;
     gs_stagesurf_t *stagesurf;
     VNGeneratePersonSegmentationRequest *request;
     gs_effect_t *effect;
@@ -107,30 +108,77 @@ static void vision_render(void *filter_ptr, gs_effect_t *)
     }
     enum gs_color_format format = gs_texture_get_color_format(source_texture);
 
+    /* STEP TWO point five: Downscale the camera before segmentation + readback.
+	 * The cutout is shown at ~770px (right ~40% of the canvas), but the source is full res
+	 * (often 1080p). Segmenting and reading back full res wastes GPU readback
+	 * bandwidth, CPU memcpy, model time, and memory — costly on a constrained
+	 * machine (A18 Pro / 8GB). Render a small copy (longest side <= SEG_MAX_DIM)
+	 * and stage THAT. The mask is sampled by normalized UV in alpha_mask.effect,
+	 * so a smaller mask upscales smoothly — no visible quality loss for a small
+	 * streamed PIP. If the source is already small, skip the extra pass. */
+    enum { SEG_MAX_DIM = 512 };
+    gs_texture_t *seg_texture = source_texture;
+    uint32_t seg_width = width;
+    uint32_t seg_height = height;
+    if (width > SEG_MAX_DIM || height > SEG_MAX_DIM) {
+        const double scale = (double) SEG_MAX_DIM / (double) (width > height ? width : height);
+        uint32_t sw = (uint32_t) ((double) width * scale);
+        uint32_t sh = (uint32_t) ((double) height * scale);
+        if (sw == 0)
+            sw = 1;
+        if (sh == 0)
+            sh = 1;
+
+        gs_texrender_reset(filter->seg_texrender);
+        gs_blend_state_push();
+        gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+        if (gs_texrender_begin(filter->seg_texrender, sw, sh)) {
+            struct vec4 seg_clear;
+            vec4_zero(&seg_clear);
+            gs_clear(GS_CLEAR_COLOR, &seg_clear, 0, 0);
+            gs_ortho(0.0f, (float) sw, 0.0f, (float) sh, -100.0f, 100.0f);
+
+            gs_effect_t *scale_effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+            gs_effect_set_texture(gs_effect_get_param_by_name(scale_effect, "image"), source_texture);
+            while (gs_effect_loop(scale_effect, "Draw")) {
+                gs_draw_sprite(source_texture, 0, sw, sh);
+            }
+            gs_texrender_end(filter->seg_texrender);
+
+            gs_texture_t *scaled = gs_texrender_get_texture(filter->seg_texrender);
+            if (scaled) {
+                seg_texture = scaled;
+                seg_width = sw;
+                seg_height = sh;
+            }
+        }
+        gs_blend_state_pop();
+    }
+
     /* STEP THREE: Creation of new mask */
     /* P0-4: single-flight — only stage + dispatch a new request when none is in flight.
 	 * Frames arriving while busy are dropped (bounded mask staleness). */
     if (!atomic_load(&filter->in_flight)) {
         /* STEP THREE point one: Stage source texture into an owned pixel buffer */
-        if (filter->stagesurf && (width != gs_stagesurface_get_width(filter->stagesurf) ||
-                                  height != gs_stagesurface_get_height(filter->stagesurf))) {
+        if (filter->stagesurf && (seg_width != gs_stagesurface_get_width(filter->stagesurf) ||
+                                  seg_height != gs_stagesurface_get_height(filter->stagesurf))) {
             gs_stagesurface_destroy(filter->stagesurf);
             filter->stagesurf = NULL;
         }
         if (!filter->stagesurf) {
-            filter->stagesurf = gs_stagesurface_create(width, height, format);
+            filter->stagesurf = gs_stagesurface_create(seg_width, seg_height, format);
         }
 
         uint8_t *data;
         uint32_t linesize;
         if (filter->stagesurf) {
-            gs_stage_texture(filter->stagesurf, source_texture);
+            gs_stage_texture(filter->stagesurf, seg_texture);
             if (gs_stagesurface_map(filter->stagesurf, &data, &linesize)) {
                 /* P0-3: copy the staged bytes into an OWNED CVPixelBuffer while the
 				 * surface is still mapped, so the async request never reads unmapped memory. */
                 CVPixelBufferRef pixelBufferIn = NULL;
-                CVReturn cr = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, NULL,
-                                                  &pixelBufferIn);
+                CVReturn cr = CVPixelBufferCreate(kCFAllocatorDefault, seg_width, seg_height, kCVPixelFormatType_32BGRA,
+                                                  NULL, &pixelBufferIn);
                 /* P1-1: also verify the input buffer locks before reading/writing its base
 				 * address; a failed lock leaves the base address invalid. On failure, free the
 				 * owned buffer, unmap, and skip staging this frame (no new request dispatched). */
@@ -138,8 +186,8 @@ static void vision_render(void *filter_ptr, gs_effect_t *)
                     CVPixelBufferLockBaseAddress(pixelBufferIn, 0) == kCVReturnSuccess) {
                     uint8_t *dst = CVPixelBufferGetBaseAddress(pixelBufferIn);
                     const size_t dst_stride = CVPixelBufferGetBytesPerRow(pixelBufferIn);
-                    const size_t copy_bytes = (size_t) width * 4; /* 32BGRA */
-                    for (uint32_t y = 0; y < height; y++) {
+                    const size_t copy_bytes = (size_t) seg_width * 4; /* 32BGRA */
+                    for (uint32_t y = 0; y < seg_height; y++) {
                         memcpy(dst + (size_t) y * dst_stride, data + (size_t) y * linesize, copy_bytes);
                     }
                     CVPixelBufferUnlockBaseAddress(pixelBufferIn, 0);
@@ -279,7 +327,7 @@ static obs_properties_t *vision_properties(void *)
 static void vision_defaults(obs_data_t *settings)
 {
     obs_data_set_default_double(settings, "threshold", 0.9);
-    obs_data_set_default_int(settings, "quality", VNGeneratePersonSegmentationRequestQualityLevelBalanced);
+    obs_data_set_default_int(settings, "quality", VNGeneratePersonSegmentationRequestQualityLevelFast);
 }
 
 static void vision_update(void *filter_ptr, obs_data_t *settings)
@@ -306,6 +354,9 @@ static void *vision_create(obs_data_t *settings, struct obs_source *source)
 
     obs_enter_graphics();
     filter->texrender = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
+    /* PERF: separate texrender used to render a downscaled copy of the camera
+	 * for segmentation (see vision_render STEP TWO point five). */
+    filter->seg_texrender = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
     char *file = obs_module_file("alpha_mask.effect");
     filter->effect = gs_effect_create_from_file(file, NULL);
     bfree(file);
@@ -319,6 +370,9 @@ static void *vision_create(obs_data_t *settings, struct obs_source *source)
     if (!filter->effect) {
         if (filter->texrender) {
             gs_texrender_destroy(filter->texrender);
+        }
+        if (filter->seg_texrender) {
+            gs_texrender_destroy(filter->seg_texrender);
         }
         gs_effect_destroy(filter->effect);
         obs_leave_graphics();
@@ -355,6 +409,7 @@ static void vision_destroy(void *filter_ptr)
     /* GPU objects — graphics thread only */
     obs_enter_graphics();
     gs_texrender_destroy(filter->texrender);
+    gs_texrender_destroy(filter->seg_texrender);
     if (filter->stagesurf) {
         gs_stagesurface_destroy(filter->stagesurf);
     }

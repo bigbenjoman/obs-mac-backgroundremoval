@@ -6,6 +6,26 @@ maintenance fork of [sebastian-s-beckmann/obs-mac-backgroundremoval](https://git
 spirit; this fork adds crash- and stability-focused fixes plus a
 signed/notarized installer.
 
+## [0.3.2] - 2026-06-18
+
+Performance release focused on reducing render-thread and memory load on
+constrained Apple Silicon (e.g. A18 Pro / 8 GB), where the camera filter could
+contribute to whole-output stalls during streaming. No change to the
+segmentation model or quality-mode semantics.
+
+### Changed
+
+- **Downscale before segmentation + GPU readback.** The camera is now rendered
+  to a small proxy (longest side ≤ 512 px) before the synchronous GPU→CPU
+  staging readback, instead of staging the full source resolution. The cut-out
+  is typically shown well under 512 px, so this is visually lossless while
+  cutting per-cycle readback/`memcpy` bandwidth and memory by ~14–25×. The mask
+  is sampled by normalized UV in `alpha_mask.effect`, so the smaller mask
+  upscales smoothly.
+- **Default quality is now `Fast`** (was `Balanced`) — Apple's streaming-tier
+  recommendation; lower ANE/GPU load and mask staleness for a small streamed
+  PIP. Existing scenes that never changed the setting pick this up on reload.
+
 ## [0.3.1] - 2026-06-16
 
 Crash & stability release. The plugin previously crashed OBS during normal use;
