@@ -6,6 +6,19 @@ maintenance fork of [sebastian-s-beckmann/obs-mac-backgroundremoval](https://git
 spirit; this fork adds crash- and stability-focused fixes plus a
 signed/notarized installer.
 
+## [0.3.3] - 2026-06-18
+
+Quality fix. The default segmentation quality is reverted to **Balanced**; the
+0.3.2 default of Fast produced visibly rough matte edges on the composited
+cut-out. The 0.3.2 downscale-before-readback optimisation is unchanged (Balanced
+looks good with it).
+
+### Changed
+
+- **Default quality is `Balanced` again** (was `Fast` in 0.3.2). Fast's edges
+  looked poor at the on-screen cut-out size. The Quality dropdown is unchanged —
+  Accurate is available for maximum smoothness; Fast for the lightest machines.
+
 ## [0.3.2] - 2026-06-18
 
 Performance release focused on reducing render-thread and memory load on
